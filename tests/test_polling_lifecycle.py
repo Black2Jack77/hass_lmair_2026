@@ -36,6 +36,7 @@ def test_overlapping_poll_is_skipped_and_later_poll_runs():
         async def fetch(_kind, fn):
             return await hass.async_add_executor_job(fn)
         coordinator.async_fetch = fetch
+        coordinator.async_update_listeners = Mock()
         handler = load_handler()(hass, coordinator, "markers", 5000)
         first = asyncio.create_task(handler._handle_update())
         await started.wait()
@@ -66,6 +67,7 @@ def test_retry_after_connection_error():
         async def fetch(_kind, fn):
             return await hass.async_add_executor_job(fn)
         coordinator.async_fetch = fetch
+        coordinator.async_update_listeners = Mock()
         handler = load_handler()(hass, coordinator, "markers", 5000)
         await handler._handle_update()
         await handler._handle_update()
@@ -87,17 +89,26 @@ def test_repeated_failures_log_once_and_recovery_is_logged():
         async def fetch(_kind, fn):
             return await hass.async_add_executor_job(fn)
         coordinator.async_fetch = fetch
+        coordinator.async_update_listeners = Mock()
         handler_class = load_handler()
         logger = handler_class._handle_update.__globals__['_LOGGER']
         handler = handler_class(hass, coordinator, 'markers', 5000)
         await handler._handle_update()
         await handler._handle_update()
+        assert logger.warning.call_count == 0
+        # A third consecutive failed poll is reported once, not every poll.
+        handler._next_retry_at = 0.0
+        await handler._handle_update()
+        handler._next_retry_at = 0.0
+        await handler._handle_update()
         assert logger.warning.call_count == 1
+        assert coordinator.async_update_listeners.call_count == 4
+        hass.bus.async_fire.assert_not_called()
         fail[0] = False
         handler._next_retry_at = 0.0
         await handler._handle_update()
-        assert logger.info.call_count == 1
+        assert any("recovered" in call.args[0] for call in logger.debug.call_args_list)
         fail[0] = True
         await handler._handle_update()
-        assert logger.warning.call_count == 2
+        assert logger.warning.call_count == 1
     asyncio.run(scenario())

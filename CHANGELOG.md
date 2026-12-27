@@ -1,6 +1,11 @@
 ## Unreleased — stability follow-up
 
-- Allow 3 seconds for control responses while keeping polling at 1 second; never replay a control POST after a read timeout. Add regression tests and document the uncertainty of delivery.
+- Reuse recent successful weather polls for hub health when marker polling is disabled; otherwise use a lightweight parameter check. Preserve actual response timestamps and initial weather polling diagnostics.
+- Increase parameter/health and weather read timeouts to 1.5 and 2 seconds per attempt respectively, with one retry for transient connection/read failures. Give queued commands priority between retries; retain the 3-second control timeout and safe command retry rules.
+- Avoid extra backoff for polling intervals of 120 seconds or more. Record failure diagnostics immediately without republishing stale weather data; warn once after three consecutive polling failures.
+- Extend offline regression coverage for connection health, diagnostic logging and transport retry behavior. Preserve existing registry cleanup and actuator handling.
+
+- Allow 3 seconds for control responses while retaining the default 1-second timeout for other reads unless overridden; never replay a control POST after a read timeout. Add regression tests and document the uncertainty of delivery.
 
 - Serialize connector requests, prioritize queued commands over polling, preserve command order and reject control POST redirects; keep timeout conversion and safe retry behavior.
 - Reuse recent marker poll results in periodic health checks, avoid duplicate startup reads, and back off failing feature polls with bounded recovery delays.

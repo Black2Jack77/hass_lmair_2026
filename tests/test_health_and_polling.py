@@ -12,11 +12,13 @@ root = Path(__file__).resolve().parents[1] / 'custom_components' / 'light_manage
 def load_classes():
     tree = ast.parse((root / 'coordinator.py').read_text())
     classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name in ('UpdateHandler', 'LightManagerAirCoordinator')]
+    classes.insert(0, next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'recent_poll_success'))
     class Base:
         def __init__(self, hass, logger, name, update_interval):
             self.hass = hass
             self.last_update_success = True
             self.interval = update_interval
+            self.async_update_listeners = Mock()
     names = {'monotonic': monotonic, 'datetime': datetime, 'timezone': timezone, 'asyncio': asyncio, 'timedelta': timedelta, 'DataUpdateCoordinator': Base, 'HomeAssistant': object, 'ConfigEntry': object, 'UpdateFailed': RuntimeError, '_LOGGER': Mock(), 'DOMAIN': 'lma', 'DATA_UPDATE_EVENT': 'update', 'RADIO_SIGNAL_EVENT': 'radio', 'DEFAULT_RADIO_POLLING_INTERVAL': 2000, 'DEFAULT_MARKER_UPDATE_INTERVAL': 5000, 'DEFAULT_WEATHER_UPDATE_INTERVAL': 30000, 'CONF_ENABLE_RADIO_BUS': 'radio', 'CONF_ENABLE_MARKER_UPDATES': 'marker', 'CONF_ENABLE_WEATHER_UPDATES': 'weather'}
     exec(compile(ast.Module(body=classes, type_ignores=[]), '<test>', 'exec'), names)
     return names
@@ -99,7 +101,8 @@ def test_disabled_optional_polling_does_not_disable_health():
     async def run():
         names = load_classes()
         options = {'radio': False, 'marker': False, 'weather': False}
-        c = make_coordinator(names, SimpleNamespace(load_markers=lambda: [], load_weather_channels=lambda: []), options)
+        manager = SimpleNamespace(load_markers=Mock(return_value=[]), load_weather_channels=Mock(return_value=[]), load_health=Mock())
+        c = make_coordinator(names, manager, options)
         for handler in c._update_handlers.values():
             handler.start = Mock()
         c._start_enabled_update_handler()
@@ -107,6 +110,9 @@ def test_disabled_optional_polling_does_not_disable_health():
             handler.start.assert_not_called()
         await c._async_update_data()
         assert c._health_has_success
+        await c._async_update_data()
+        manager.load_health.assert_called_once()
+        manager.load_markers.assert_called_once()
     asyncio.run(run())
 
 

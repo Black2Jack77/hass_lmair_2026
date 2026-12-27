@@ -33,6 +33,20 @@ RADIO_SIGNAL_EVENT = f"radio_signal"
 DATA_UPDATE_EVENT = f"{DOMAIN}_data_update"
 
 
+def recent_poll_success(handler, now):
+    """Reuse a completed successful poll only within its actual freshness window."""
+    if handler._unsubscribe is None or handler.last_outcome is not True:
+        return None
+    try:
+        stamp=datetime.fromisoformat(handler.last_success)
+        age=(now-stamp).total_seconds()
+    except (TypeError,ValueError,AttributeError,OverflowError):
+        return None
+    if 0<=age<=min(300,max(60,handler._interval_seconds+60)):
+        return stamp
+    return None
+
+
 class UpdateHandler:
     """Handles periodic updates for a specific feature."""
 
@@ -93,7 +107,7 @@ class UpdateHandler:
                 self.last_success = datetime.now(timezone.utc).isoformat()
                 self.last_result_count = len(result)
                 if self._failed:
-                    _LOGGER.info("Light Manager Air %s polling recovered", self._update_type)
+                    _LOGGER.debug("Light Manager Air %s polling recovered", self._update_type)
                     self._failed = False
 
                 # Special handling for Radio Bus signals
@@ -117,7 +131,9 @@ class UpdateHandler:
                 self.last_completed_attempt = self.attempts
                 self.last_completed_at = monotonic()
                 self.last_outcome = False
-                if self.consecutive_failures >= 2:
+                # A three-minute weather schedule already provides backoff;
+                # do not accidentally skip another whole interval on failure.
+                if self.consecutive_failures >= 2 and self._interval_seconds < 120:
                     limit = 30 if self._update_type == "radio_signals" else 120
                     delay = max(self._interval_seconds, min(
                         limit, self._interval_seconds * 2 ** min(self.consecutive_failures - 1, 7)
@@ -125,9 +141,14 @@ class UpdateHandler:
                     self._next_retry_at = self.last_completed_at + delay
                 self.last_failure = datetime.now(timezone.utc).isoformat()
                 self.last_failure_type = type(err.__cause__ or err).__name__
-                if not self._failed:
-                    _LOGGER.warning("Light Manager Air %s polling failed: %s", self._update_type, err)
-                    self._failed = True
+                self._failed = True
+                if self.consecutive_failures == 3:
+                    _LOGGER.warning("Light Manager Air %s polling repeatedly failed: %s", self._update_type, err)
+                else:
+                    _LOGGER.debug("Light Manager Air %s polling failed: %s", self._update_type, err)
+                # Publish diagnostic counters immediately, without republishing
+                # stale weather entities as fresh data.
+                self._coordinator.async_update_listeners()
             finally:
                 self._updating = False
 
@@ -292,13 +313,15 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
         await self.async_refresh()
 
     async def _async_update_data(self):
-        """Refresh hub health and initial weather data."""
+        """Refresh hub health using real successful polls, not cached state writes."""
         marker_handler = self._update_handlers["markers"]
+        weather_handler = self._update_handlers["weather"]
         force = self._force_marker_refresh
         self._force_marker_refresh = False
+        marker_enabled = self.entry.options.get(CONF_ENABLE_MARKER_UPDATES, True)
+        first_success = not self._health_has_success
         reuse_poll = (
-            self._health_has_success
-            and not force
+            not first_success and not force and marker_enabled
             and marker_handler._unsubscribe is not None
             and not marker_handler._updating
             and marker_handler.last_outcome is not None
@@ -306,31 +329,38 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             and monotonic() - marker_handler.last_completed_at <= 60
         )
         self._last_marker_poll_attempt = marker_handler.last_completed_attempt
+        stamp = None
         try:
             if reuse_poll:
                 if not marker_handler.last_outcome:
                     raise ConnectionError("Recent marker polling failed")
-            else:
+                stamp = datetime.fromisoformat(marker_handler.last_success)
+            elif first_success or force or marker_enabled:
+                # Retain initial discovery and explicit post-command feedback.
                 self.markers = await self.async_fetch("markers", self.light_manager.load_markers)
+                stamp = datetime.now(timezone.utc)
+            else:
+                # With marker polling disabled, a recent successful weather
+                # request is sufficient proof that the hub is reachable.
+                stamp = recent_poll_success(weather_handler,datetime.now(timezone.utc))
+                if stamp is None:
+                    await self.async_fetch("health", self.light_manager.load_health)
+                    stamp = datetime.now(timezone.utc)
         except ConnectionError as err:
             self._health_failures += 1
             self.health_error_count += 1
-            if not self._health_has_success or self._health_failures >= 3:
+            if first_success or self._health_failures >= 3:
                 raise UpdateFailed(err) from err
+            _LOGGER.debug("Light Manager Air health probe failed: %s",err)
             return
 
-        first_success = not self._health_has_success
         self._health_has_success = True
         self._health_failures = 0
-        self.health_last_success = datetime.now(timezone.utc)
+        # A re-used poll keeps its original reception time.
+        self.health_last_success = max(stamp,self.health_last_success or stamp)
         if first_success:
-            try:
-                self.weather_channels = await self.async_fetch(
-                    "weather_channels", self.light_manager.load_weather_channels
-                )
-            except ConnectionError as err:
-                if not self._update_handlers["weather"]._failed:
-                    _LOGGER.warning("Light Manager Air weather_channels polling failed: %s", err)
-                    self._update_handlers["weather"]._failed = True
+            # Route initial weather through the regular handler so its
+            # successful reception is recorded from the very first packet.
+            await weather_handler._handle_update()
 
         self.hass.bus.async_fire(DATA_UPDATE_EVENT, {"device_id": self.device_id})

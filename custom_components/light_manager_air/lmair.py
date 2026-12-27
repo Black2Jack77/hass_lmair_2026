@@ -169,35 +169,53 @@ class _LMConnector:
             auth = (self._username, self._password)
 
         is_command = cmd is not None
-        # The Air can acknowledge a control request more slowly than a poll.
-        # A read timeout after POST is ambiguous and must never replay it.
+        # A control response can take longer than a poll. Never replay a
+        # control POST after a read timeout: delivery is uncertain.
         default_timeout = self.CONTROL_TIMEOUT if is_command else self.DEFAULT_TIMEOUT
         timeout_seconds = (timeout or default_timeout) / 1000
 
         # A request already in progress cannot be interrupted. Pending commands
         # take precedence over reads and retain their relative order.
-        with self._request_slot(is_command):
+        def request():
+            if is_command:
+                # Redirects (307/308) could repeat a physical command.
+                return requests.post(
+                    self._lm_url + path, data=cmd, auth=auth,
+                    timeout=timeout_seconds, allow_redirects=False,
+                )
+            return requests.get(
+                self._lm_url + path, auth=auth, timeout=timeout_seconds,
+            )
+
+        def exchange():
+            try:
+                return request()
+            except requests.exceptions.RequestException as err:
+                raise ConnectionError(
+                    f"No answer from light manager air ({type(err).__name__})"
+                ) from err
+
+        if is_command:
+            # Keep control ordering and the existing no-replay rule intact.
+            with self._request_slot(True):
+                try:
+                    response=exchange()
+                except ConnectionError as err:
+                    if not retry or not isinstance(err.__cause__,requests.exceptions.ConnectTimeout):
+                        raise
+                    response=exchange()
+        else:
+            # Between read attempts, release the request slot so queued
+            # physical commands are never held behind both read timeouts.
             for attempt in range(2 if retry else 1):
                 try:
-                    if is_command:
-                        # Redirects (307/308) could repeat a physical command.
-                        response = requests.post(
-                            self._lm_url + path, data=cmd, auth=auth,
-                            timeout=timeout_seconds, allow_redirects=False,
-                        )
-                    else:
-                        response = requests.get(
-                            self._lm_url + path, auth=auth, timeout=timeout_seconds,
-                        )
+                    with self._request_slot(False):
+                        response=exchange()
                     break
-                except requests.exceptions.RequestException as err:
-                    if retry and attempt == 0 and (
-                        not is_command or isinstance(err, requests.exceptions.ConnectTimeout)
-                    ):
-                        continue
-                    raise ConnectionError(
-                        f"No answer from light manager air ({type(err).__name__})"
-                    ) from err
+                except ConnectionError as err:
+                    if attempt or not retry or not isinstance(err.__cause__,
+                            (requests.exceptions.ConnectTimeout,requests.exceptions.ReadTimeout,requests.exceptions.ConnectionError)):
+                        raise
 
         if response.status_code == 401:
             raise ConnectionError("Wrong username or password!")
@@ -228,7 +246,7 @@ class _LMConnector:
 
     def load_params(self) -> dict[str, str]:
         """Loads the params from the Light Manager."""
-        param_json = self.send("/params.json")
+        param_json = self.send("/params.json", retry=True, timeout=1500)
         try:
             params = json.loads(param_json.content.decode())
             if not isinstance(params, dict):
@@ -242,7 +260,7 @@ class _LMConnector:
 
         :return: Weather data from weather.json
         """
-        weather_response = self.send("/weather.json")
+        weather_response = self.send("/weather.json", retry=True, timeout=2000)
         try:
             weather = json.loads(weather_response.content.decode())
             if not isinstance(weather, dict):
@@ -765,6 +783,10 @@ class LMAir(_LMFixture):
                 _LOGGER.debug("No marker names found in Light Manager WebIF; using fallback names")
 
         return self._marker_names
+
+    def load_health(self) -> None:
+        """Check reachability without refreshing marker objects or names."""
+        self._connector.load_params()
 
     def load_markers(self) -> List[LMMarker]:
         """Load all markers with current states and cached WebIF names.
