@@ -18,6 +18,7 @@ from .const import (
     CONF_ENABLE_RADIO_BUS,
     CONF_RADIO_POLLING_INTERVAL,
     CONF_ENABLE_MARKER_UPDATES,
+    CONF_REDUCE_AIR_TRAFFIC,
     CONF_MARKER_UPDATE_INTERVAL,
     DEFAULT_MARKER_UPDATE_INTERVAL,
     CONF_ENABLE_WEATHER_UPDATES,
@@ -201,6 +202,7 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
             current_radio_interval = self._config_entry.options.get(
                 CONF_RADIO_POLLING_INTERVAL, DEFAULT_RADIO_POLLING_INTERVAL
             )
+            current_reduce_traffic = self._config_entry.options.get(CONF_REDUCE_AIR_TRAFFIC, False)
             current_marker_updates = self._config_entry.options.get(CONF_ENABLE_MARKER_UPDATES, True)
             current_marker_interval = self._config_entry.options.get(
                 CONF_MARKER_UPDATE_INTERVAL, DEFAULT_MARKER_UPDATE_INTERVAL
@@ -223,6 +225,10 @@ class LightManagerAirOptionsFlow(config_entries.OptionsFlow):
                             CONF_RADIO_POLLING_INTERVAL,
                             default=current_radio_interval,
                         ): vol.All(vol.Coerce(int), vol.Range(min=1)),
+                        vol.Required(
+                            CONF_REDUCE_AIR_TRAFFIC,
+                            default=current_reduce_traffic,
+                        ): bool,
                         vol.Required(
                             CONF_ENABLE_MARKER_UPDATES,
                             default=current_marker_updates,
