@@ -20,6 +20,7 @@ from .const import (
     CONF_ENABLE_RADIO_BUS,
     CONF_RADIO_POLLING_INTERVAL,
     CONF_ENABLE_MARKER_UPDATES,
+    CONF_REDUCE_AIR_TRAFFIC,
     CONF_ENABLE_WEATHER_UPDATES,
     CONF_WEATHER_UPDATE_INTERVAL,
     DEFAULT_WEATHER_UPDATE_INTERVAL,
@@ -254,6 +255,7 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
         for handler in self._update_handlers.values():
             handler.stop()
 
+        self.light_manager.set_reduce_air_traffic(entry.options.get(CONF_REDUCE_AIR_TRAFFIC, False))
         self._start_enabled_update_handler()
 
     async def async_setup(self):
@@ -266,6 +268,7 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
             self.light_manager = await self.hass.async_add_executor_job(
                 LMAir, url, username, password
             )
+            self.light_manager.set_reduce_air_traffic(self.entry.options.get(CONF_REDUCE_AIR_TRAFFIC, False))
             self.zones, self.scenes = await self.hass.async_add_executor_job(
                 self.light_manager.load_fixtures, True
             )
@@ -320,6 +323,9 @@ class LightManagerAirCoordinator(DataUpdateCoordinator):
 
     async def async_refresh_after_command(self):
         """Request fresh marker data after an explicitly acknowledged command."""
+        if (self.entry.options.get(CONF_REDUCE_AIR_TRAFFIC, False)
+                and not self.entry.options.get(CONF_ENABLE_MARKER_UPDATES, True)):
+            return
         self._force_marker_refresh = True
         await self.async_refresh()
 
