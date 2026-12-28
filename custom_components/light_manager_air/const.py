@@ -193,3 +193,5 @@ ATTR_CODE = "code"
 # Storage constants
 STORAGE_VERSION = 1
 STORAGE_KEY_COVER_POSITIONS = "cover_positions"
+
+CONF_REDUCE_AIR_TRAFFIC = "reduce_air_traffic"
