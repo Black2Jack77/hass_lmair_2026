@@ -102,4 +102,24 @@ class SendTests(unittest.TestCase):
         self.http.post.side_effect=[requests.exceptions.ConnectTimeout(),self.response]
         self.assertIs(self.send(self.connector,"/control",cmd={"a":"b"},retry=True),self.response)
         self.assertEqual(self.calls,[("enter",True),("exit",True)])
+class CompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_post_command_default_preserves_marker_refresh(self):
+        refresh=extract("coordinator.py","async_refresh_after_command","LightManagerAirCoordinator",
+            {"CONF_REDUCE_AIR_TRAFFIC":"reduce","CONF_ENABLE_MARKER_UPDATES":"markers"})
+        for options, expected in (({"markers":False},True),({"reduce":False,"markers":False},True),
+                                  ({"reduce":True,"markers":True},True),({"reduce":True,"markers":False},False)):
+            c=SimpleNamespace(entry=SimpleNamespace(options=options),_force_marker_refresh=False,async_refresh=AsyncMock())
+            await refresh(c)
+            self.assertEqual(c._force_marker_refresh,expected)
+            self.assertEqual(c.async_refresh.await_count,int(expected))
+
+    async def test_default_and_reduced_reads(self):
+        for name,path in (("load_params","/params.json"),("load_weather","/weather.json")):
+            method=extract("lmair.py",name,"_LMConnector",{"json":__import__("json")})
+            for reduced in (False,True):
+                c=SimpleNamespace(reduce_air_traffic=reduced,send=Mock(return_value=SimpleNamespace(content=b"{}")))
+                method(c)
+                self.assertEqual(c.send.call_args.args[0],path)
+                self.assertEqual(c.send.call_args.kwargs["retry"],not reduced)
+
 if __name__=="__main__":unittest.main()
