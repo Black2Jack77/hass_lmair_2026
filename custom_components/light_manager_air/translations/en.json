@@ -37,7 +37,11 @@
                     "enable_marker_updates": "Enable Marker Updates",
                     "marker_update_interval": "Marker Update Interval (ms)",
                     "enable_weather_updates": "Enable Weather Updates",
-                    "weather_update_interval": "Weather Update Interval (ms)"
+                    "weather_update_interval": "Weather Update Interval (ms)",
+                    "reduce_air_traffic": "Reduce AIR polling traffic"
+                },
+                "data_description": {
+                    "reduce_air_traffic": "Reduces read retries and skips marker refreshes after commands when marker updates are disabled. Marker-mapped states may become stale."
                 }
             }
         }
