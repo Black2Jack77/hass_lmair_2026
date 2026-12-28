@@ -37,7 +37,11 @@
                     "enable_marker_updates": "Marker Updates aktivieren",
                     "marker_update_interval": "Marker Update-Intervall (ms)",
                     "enable_weather_updates": "Wetter Updates aktivieren",
-                    "weather_update_interval": "Wetter Update-Intervall (ms)"
+                    "weather_update_interval": "Wetter Update-Intervall (ms)",
+                    "reduce_air_traffic": "AIR-Abfragen reduzieren"
+                },
+                "data_description": {
+                    "reduce_air_traffic": "Reduziert Wiederholungen und unterdrückt Markeraktualisierungen nach Befehlen, wenn Marker-Updates ausgeschaltet sind. Markergekoppelte Zustände können dadurch veralten."
                 }
             }
         }
