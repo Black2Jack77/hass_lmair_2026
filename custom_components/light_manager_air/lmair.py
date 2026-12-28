@@ -40,6 +40,7 @@ class _LMConnector:
         self._adapter_ip: str | None = adapter_ip
         self._username: str = username
         self._password: str = password
+        self.reduce_air_traffic = False
         self._request_condition = Condition()
         self._request_active = False
         self._command_queue = deque()
@@ -246,7 +247,7 @@ class _LMConnector:
 
     def load_params(self) -> dict[str, str]:
         """Loads the params from the Light Manager."""
-        param_json = self.send("/params.json", retry=True, timeout=1500)
+        param_json = self.send("/params.json", retry=not self.reduce_air_traffic, timeout=1500)
         try:
             params = json.loads(param_json.content.decode())
             if not isinstance(params, dict):
@@ -260,7 +261,7 @@ class _LMConnector:
 
         :return: Weather data from weather.json
         """
-        weather_response = self.send("/weather.json", retry=True, timeout=2000)
+        weather_response = self.send("/weather.json", retry=not self.reduce_air_traffic, timeout=2000)
         try:
             weather = json.loads(weather_response.content.decode())
             if not isinstance(weather, dict):
@@ -783,6 +784,10 @@ class LMAir(_LMFixture):
                 _LOGGER.debug("No marker names found in Light Manager WebIF; using fallback names")
 
         return self._marker_names
+
+    def set_reduce_air_traffic(self, enabled: bool) -> None:
+        """Set opt-in reduced polling traffic for subsequent reads."""
+        self._connector.reduce_air_traffic = enabled
 
     def load_health(self) -> None:
         """Check reachability without refreshing marker objects or names."""
