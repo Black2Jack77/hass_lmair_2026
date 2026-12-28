@@ -1,5 +1,7 @@
 ## Unreleased — stability follow-up
 
+- Add an optional reduced AIR polling mode; disabled by default to preserve existing behavior. Marker feedback may become stale when periodic marker updates are disabled. This is not a proven remedy for connectivity issues.
+
 - Refactor configuration-entry setup into registry synchronization, service registration, radio learning and diagnostic helpers. Share expected entity keys and labels, preserve confirmed-snapshot cleanup and split polling diagnostics from result publication without changing device commands, intervals or retry policy. Extend offline registry and service regression tests.
 
 - Reuse recent successful weather polls for hub health when marker polling is disabled; otherwise use a lightweight parameter check. Preserve actual response timestamps and initial weather polling diagnostics.
