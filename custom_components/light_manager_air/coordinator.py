@@ -77,6 +77,60 @@ class UpdateHandler:
         self._next_retry_at = 0.0
         self._generation = 0
 
+    def _record_success(self, result):
+        """Track a successful poll and its actual reception time."""
+        self.successes += 1
+        self.consecutive_failures = 0
+        self._next_retry_at = 0.0
+        self.last_completed_attempt = self.attempts
+        self.last_completed_at = monotonic()
+        self.last_outcome = True
+        self.last_success = datetime.now(timezone.utc).isoformat()
+        self.last_result_count = len(result)
+        if self._failed:
+            _LOGGER.debug("Light Manager Air %s polling recovered", self._update_type)
+            self._failed = False
+
+    def _publish_result(self, result):
+        """Publish radio events or the fresh feature data."""
+        # Special handling for Radio Bus signals
+        if self._update_type == "radio_signals":
+            for signal in result:
+                self._hass.bus.async_fire(RADIO_SIGNAL_EVENT, {
+                    "code": signal.get("signal_type") + "_" + signal.get("signal_code")
+                })
+        else:
+            setattr(self._coordinator, self._update_type, result)
+            self._hass.bus.async_fire(DATA_UPDATE_EVENT, {
+                "device_id": self._coordinator.device_id
+            })
+
+    def _record_failure(self, err):
+        """Update diagnostics without republishing stale feature data."""
+        self.failures += 1
+        self.consecutive_failures += 1
+        self.last_completed_attempt = self.attempts
+        self.last_completed_at = monotonic()
+        self.last_outcome = False
+        # A three-minute weather schedule already provides backoff;
+        # do not accidentally skip another whole interval on failure.
+        if self.consecutive_failures >= 2 and self._interval_seconds < 120:
+            limit = 30 if self._update_type == "radio_signals" else 120
+            delay = max(self._interval_seconds, min(
+                limit, self._interval_seconds * 2 ** min(self.consecutive_failures - 1, 7)
+            ))
+            self._next_retry_at = self.last_completed_at + delay
+        self.last_failure = datetime.now(timezone.utc).isoformat()
+        self.last_failure_type = type(err.__cause__ or err).__name__
+        self._failed = True
+        if self.consecutive_failures == 3:
+            _LOGGER.warning("Light Manager Air %s polling repeatedly failed: %s", self._update_type, err)
+        else:
+            _LOGGER.debug("Light Manager Air %s polling failed: %s", self._update_type, err)
+        # Publish diagnostic counters immediately, without republishing
+        # stale weather entities as fresh data.
+        self._coordinator.async_update_listeners()
+
     async def _handle_update(self, _now=None, generation=None):
         """Handle the update."""
         if generation is not None and generation != self._generation:
@@ -98,57 +152,14 @@ class UpdateHandler:
                 if generation != self._generation:
                     self.discarded_updates += 1
                     return
-                self.successes += 1
-                self.consecutive_failures = 0
-                self._next_retry_at = 0.0
-                self.last_completed_attempt = self.attempts
-                self.last_completed_at = monotonic()
-                self.last_outcome = True
-                self.last_success = datetime.now(timezone.utc).isoformat()
-                self.last_result_count = len(result)
-                if self._failed:
-                    _LOGGER.debug("Light Manager Air %s polling recovered", self._update_type)
-                    self._failed = False
-
-                # Special handling for Radio Bus signals
-                if self._update_type == "radio_signals":
-                    for signal in result:
-                        self._hass.bus.async_fire(RADIO_SIGNAL_EVENT, {
-                            "code": signal.get("signal_type") + "_" + signal.get("signal_code")
-                        })
-                else:
-                    setattr(self._coordinator, self._update_type, result)
-                    self._hass.bus.async_fire(DATA_UPDATE_EVENT, {
-                        "device_id": self._coordinator.device_id
-                    })
+                self._record_success(result)
+                self._publish_result(result)
 
             except ConnectionError as err:
                 if generation != self._generation:
                     self.discarded_updates += 1
                     return
-                self.failures += 1
-                self.consecutive_failures += 1
-                self.last_completed_attempt = self.attempts
-                self.last_completed_at = monotonic()
-                self.last_outcome = False
-                # A three-minute weather schedule already provides backoff;
-                # do not accidentally skip another whole interval on failure.
-                if self.consecutive_failures >= 2 and self._interval_seconds < 120:
-                    limit = 30 if self._update_type == "radio_signals" else 120
-                    delay = max(self._interval_seconds, min(
-                        limit, self._interval_seconds * 2 ** min(self.consecutive_failures - 1, 7)
-                    ))
-                    self._next_retry_at = self.last_completed_at + delay
-                self.last_failure = datetime.now(timezone.utc).isoformat()
-                self.last_failure_type = type(err.__cause__ or err).__name__
-                self._failed = True
-                if self.consecutive_failures == 3:
-                    _LOGGER.warning("Light Manager Air %s polling repeatedly failed: %s", self._update_type, err)
-                else:
-                    _LOGGER.debug("Light Manager Air %s polling failed: %s", self._update_type, err)
-                # Publish diagnostic counters immediately, without republishing
-                # stale weather entities as fresh data.
-                self._coordinator.async_update_listeners()
+                self._record_failure(err)
             finally:
                 self._updating = False
 

@@ -8,7 +8,7 @@ root = Path(__file__).resolve().parents[1] / "custom_components" / "light_manage
 
 
 def test_cleanup_removes_stale_entities_only_from_this_entry():
-    tree = ast.parse((root / "__init__.py").read_text())
+    tree = ast.parse((root / "registry_sync.py").read_text())
     fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_cleanup_removed_entities")
     fn.returns = None
     for arg in fn.args.args:
@@ -40,7 +40,7 @@ def test_cleanup_is_called_on_setup():
 
 def test_missing_weather_sample_is_preserved():
     """A transient missing sample is not evidence that a sensor was deleted."""
-    tree = ast.parse((root / "__init__.py").read_text())
+    tree = ast.parse((root / "registry_sync.py").read_text())
     fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_cleanup_removed_entities")
     fn.returns = None
     for arg in fn.args.args:
@@ -64,7 +64,7 @@ def test_missing_weather_sample_is_preserved():
 
 
 def test_cleanup_runs_only_for_confirmed_snapshot():
-    tree = ast.parse((root / "__init__.py").read_text())
+    tree = ast.parse((root / "registry_sync.py").read_text())
     fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_cleanup_if_confirmed")
     entities, devices = AsyncMock(return_value=["old entity"]), AsyncMock(return_value=["old zone"])
     ns = {"_async_cleanup_removed_entities": entities, "_async_cleanup_removed_devices": devices, "_LOGGER": Mock()}
@@ -89,7 +89,7 @@ def test_cleanup_runs_only_for_confirmed_snapshot():
 
 
 def test_cleanup_preserves_shared_devices_and_removes_unshared_stale_zone():
-    tree = ast.parse((root / "__init__.py").read_text())
+    tree = ast.parse((root / "registry_sync.py").read_text())
     fn = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_cleanup_removed_devices")
     fn.returns = None
     for arg in fn.args.args:

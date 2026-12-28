@@ -29,7 +29,7 @@ def test_listener_is_released():
 
 
 def test_missing_humidity_does_not_raise():
-    for filename in ('sensor.py', '__init__.py'):
+    for filename in ('sensor.py', 'registry_sync.py'):
         tree = ast.parse((root / filename).read_text())
         matches = [n for n in ast.walk(tree) if isinstance(n, ast.If) and 'channel.humidity is not None and channel.humidity > 0' in ast.unparse(n.test)]
         assert matches

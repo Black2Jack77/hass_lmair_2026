@@ -1,5 +1,7 @@
 ## Unreleased — stability follow-up
 
+- Refactor configuration-entry setup into registry synchronization, service registration, radio learning and diagnostic helpers. Share expected entity keys and labels, preserve confirmed-snapshot cleanup and split polling diagnostics from result publication without changing device commands, intervals or retry policy. Extend offline registry and service regression tests.
+
 - Reuse recent successful weather polls for hub health when marker polling is disabled; otherwise use a lightweight parameter check. Preserve actual response timestamps and initial weather polling diagnostics.
 - Increase parameter/health and weather read timeouts to 1.5 and 2 seconds per attempt respectively, with one retry for transient connection/read failures. Give queued commands priority between retries; retain the 3-second control timeout and safe command retry rules.
 - Avoid extra backoff for polling intervals of 120 seconds or more. Record failure diagnostics immediately without republishing stale weather data; warn once after three consecutive polling failures.
